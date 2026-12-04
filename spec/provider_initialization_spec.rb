@@ -128,6 +128,17 @@ RSpec.describe LaunchDarkly::OpenFeature::Provider do
     expect { init.join(5) }.to raise_error(/shut down/)
   end
 
+  it "emits status changes after an interrupted wait" do
+    provider = manual_provider
+    emitted = Queue.new
+    allow(provider).to receive(:emit_event) { |event, **| emitted << event }
+
+    expect { Timeout.timeout(0.2) { provider.init(evaluation_context) } }.to raise_error(Timeout::Error)
+    manual_data_source.become_valid
+
+    expect(emitted.pop(timeout: 5)).to eq(OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+  end
+
   it "raises without waiting when the provider was already shut down" do
     provider = manual_provider
     provider.shutdown

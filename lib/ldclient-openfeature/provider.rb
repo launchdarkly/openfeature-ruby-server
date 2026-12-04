@@ -81,9 +81,27 @@ module LaunchDarkly
       # @return [void]
       #
       def init(_evaluation_context = nil)
-        wait_for_data_source_outcome if @wait_indefinitely
-
         initialized = nil
+        begin
+          wait_for_data_source_outcome if @wait_indefinitely
+        ensure
+          # Also reached when the wait is interrupted, so later status changes are still emitted.
+          initialized = record_initialization_outcome
+        end
+
+        return if initialized
+
+        status = @client.data_source_status_provider.status
+        raise Impl.data_source_status_message(
+          status,
+          "the LaunchDarkly client was unable to initialize; the data source state is #{status.state}"
+        )
+      end
+
+      #
+      # @return [Boolean] whether the client is initialized
+      #
+      private def record_initialization_outcome
         @status_lock.synchronize do
           # Read under the lock, so a status change processed after this read is emitted rather than overwritten.
           initialized = @client.initialized?
@@ -96,15 +114,8 @@ module LaunchDarkly
                             ::OpenFeature::SDK::ProviderEvent::PROVIDER_ERROR
                           end
           @initialization_complete = true
+          initialized
         end
-
-        return if initialized
-
-        status = @client.data_source_status_provider.status
-        raise Impl.data_source_status_message(
-          status,
-          "the LaunchDarkly client was unable to initialize; the data source state is #{status.state}"
-        )
       end
 
       #
@@ -119,7 +130,7 @@ module LaunchDarkly
       #
       # @return [void]
       #
-      # @api private
+      # @private
       #
       def emit_status_event(event, **details)
         @status_lock.synchronize do
