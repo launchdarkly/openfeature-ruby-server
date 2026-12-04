@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.1](https://github.com/launchdarkly/openfeature-ruby-server/compare/0.4.0...0.4.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* Convert OpenFeature context values to LaunchDarkly values ([#47](https://github.com/launchdarkly/openfeature-ruby-server/issues/47)) ([1f5f8e8](https://github.com/launchdarkly/openfeature-ruby-server/commit/1f5f8e802853e138f97516e95691969cec4d4e5a))
+* Log invalid context kinds at error level ([#49](https://github.com/launchdarkly/openfeature-ruby-server/issues/49)) ([9564ecf](https://github.com/launchdarkly/openfeature-ruby-server/commit/9564ecfb5306bea2b2f625954436b8f6d9f8cdd7))
+* Reject mixed-type private attribute lists ([#48](https://github.com/launchdarkly/openfeature-ruby-server/issues/48)) ([9337e38](https://github.com/launchdarkly/openfeature-ruby-server/commit/9337e3834e9a101f1057f8da22c2fa91aca68200))
+
 ## [0.4.0](https://github.com/launchdarkly/openfeature-ruby-server/compare/0.3.1...0.4.0) (2026-11-17)
 
 
