@@ -81,13 +81,17 @@ module LaunchDarkly
       # @return [void]
       #
       def init(_evaluation_context = nil)
-        initialized = nil
+        waited = false
         begin
           wait_for_data_source_outcome if @wait_indefinitely
+          waited = true
         ensure
-          # Also reached when the wait is interrupted, so later status changes are still emitted.
-          initialized = record_initialization_outcome
+          # An interrupted wait raises, which the OpenFeature SDK reports as an error, so later status changes are still
+          # emitted.
+          record_initialization_outcome(interrupted: true) unless waited
         end
+
+        initialized = record_initialization_outcome(interrupted: false)
 
         return if initialized
 
@@ -99,12 +103,14 @@ module LaunchDarkly
       end
 
       #
-      # @return [Boolean] whether the client is initialized
+      # @param interrupted [Boolean] whether init is raising before its outcome was decided
       #
-      private def record_initialization_outcome
+      # @return [Boolean] whether initialization succeeded
+      #
+      private def record_initialization_outcome(interrupted:)
         @status_lock.synchronize do
           # Read under the lock, so a status change processed after this read is emitted rather than overwritten.
-          initialized = @client.initialized?
+          initialized = !interrupted && @client.initialized?
 
           # The OpenFeature SDK emits its own event for the outcome of initialization, so the status is recorded
           # here without emitting an event.

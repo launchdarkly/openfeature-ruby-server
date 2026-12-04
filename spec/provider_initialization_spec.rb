@@ -139,6 +139,20 @@ RSpec.describe LaunchDarkly::OpenFeature::Provider do
     expect(emitted.pop(timeout: 5)).to eq(OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
   end
 
+  it "records an interrupted wait as an error even when the client has initialized" do
+    provider = manual_provider
+    allow(provider).to receive(:emit_event)
+    allow(provider).to receive(:wait_for_data_source_outcome) do
+      manual_data_source.init_without_status
+      raise Timeout::Error
+    end
+
+    expect { provider.init(evaluation_context) }.to raise_error(Timeout::Error)
+    provider.emit_status_event(OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+
+    expect(provider).to have_received(:emit_event).with(OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
+  end
+
   it "raises without waiting when the provider was already shut down" do
     provider = manual_provider
     provider.shutdown
