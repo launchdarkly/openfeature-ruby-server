@@ -58,10 +58,10 @@ RSpec.describe LaunchDarkly::OpenFeature::Provider do
     expect { provider.init(evaluation_context) }.to raise_error(/unable to initialize/)
   end
 
-  it "init without a deadline waits for the data source to become valid" do
+  it "init without a deadline does not wait for a client which is already initialized" do
     indefinite_provider = described_class.new("example-key", config, described_class::WAIT_INDEFINITELY)
 
-    expect { indefinite_provider.init(evaluation_context) }.not_to raise_error
+    expect { Timeout.timeout(5) { indefinite_provider.init(evaluation_context) } }.not_to raise_error
     expect(indefinite_provider.client.initialized?).to be(true)
   end
 
@@ -81,14 +81,16 @@ RSpec.describe LaunchDarkly::OpenFeature::Provider do
     allow(status_provider).to receive(:remove_listener)
     allow(indefinite_provider.client).to receive_messages(initialized?: false, data_source_status_provider: status_provider)
 
-    reporter = Thread.new do
-      sleep(0.01) while listeners.empty?
-      listeners.each { |listener| listener.update(data_source_status(LaunchDarkly::Interfaces::DataSource::Status::OFF)) }
-    end
+    init = Thread.new { indefinite_provider.init(evaluation_context) }
+    init.report_on_exception = false
 
-    expect { indefinite_provider.init(evaluation_context) }.to raise_error(/unable to initialize/)
+    sleep(0.01) while listeners.empty? && init.alive?
+    sleep(0.1)
+    expect(init).to be_alive
 
-    reporter.join
+    listeners.each { |listener| listener.update(data_source_status(LaunchDarkly::Interfaces::DataSource::Status::OFF)) }
+
+    expect { init.join(5) }.to raise_error(/unable to initialize/)
   end
 
   it "init without a deadline does not wait for a data source which is already valid" do
@@ -99,6 +101,33 @@ RSpec.describe LaunchDarkly::OpenFeature::Provider do
 
     expect { Timeout.timeout(5) { indefinite_provider.init(evaluation_context) } }.to raise_error(/unable to initialize/)
     expect(status_provider).to have_received(:remove_listener)
+  end
+
+  it "init failure includes the last data source error" do
+    error = LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
+      LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE, 401, "invalid SDK key", Time.now
+    )
+    status_provider = double(status: data_source_status(LaunchDarkly::Interfaces::DataSource::Status::OFF, error))
+    allow(provider.client).to receive_messages(initialized?: false, data_source_status_provider: status_provider)
+
+    expect { provider.init(evaluation_context) }.to raise_error(/data source state is off: error_response 401 invalid SDK key/)
+  end
+
+  it "a status change while init reads whether the client is initialized is emitted after initialization" do
+    emitter = nil
+    allow(provider.client).to receive(:initialized?) do
+      emitter = Thread.new { provider.emit_status_event(OpenFeature::SDK::ProviderEvent::PROVIDER_READY) }
+      sleep(0.1)
+      false
+    end
+    status_provider = double(status: data_source_status(LaunchDarkly::Interfaces::DataSource::Status::INITIALIZING))
+    allow(provider.client).to receive(:data_source_status_provider).and_return(status_provider)
+    allow(provider).to receive(:emit_event)
+
+    expect { provider.init(evaluation_context) }.to raise_error(/unable to initialize/)
+    emitter.join
+
+    expect(provider).to have_received(:emit_event).with(OpenFeature::SDK::ProviderEvent::PROVIDER_READY)
   end
 
   it "init with a wait time of zero does not wait" do

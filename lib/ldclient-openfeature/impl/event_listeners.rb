@@ -7,6 +7,21 @@ module LaunchDarkly
   module OpenFeature
     module Impl
       #
+      # Describe a data source status, including its last error if there is one.
+      #
+      # @param status [LaunchDarkly::Interfaces::DataSource::Status]
+      # @param description [String]
+      #
+      # @return [String]
+      #
+      def self.data_source_status_message(status, description)
+        error = status.last_error
+        return description if error.nil?
+
+        "#{description}: #{error.kind} #{error.status_code} #{error.message}".strip
+      end
+
+      #
       # Translates LaunchDarkly data source status changes into OpenFeature provider events.
       #
       class DataSourceStatusListener
@@ -29,28 +44,15 @@ module LaunchDarkly
           when ::LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED
             @provider.emit_status_event(
               ::OpenFeature::SDK::ProviderEvent::PROVIDER_STALE,
-              message: message(status, "the data source has been interrupted")
+              message: Impl.data_source_status_message(status, "the data source has been interrupted")
             )
           when ::LaunchDarkly::Interfaces::DataSource::Status::OFF
             @provider.emit_status_event(
               ::OpenFeature::SDK::ProviderEvent::PROVIDER_ERROR,
               error_code: ::OpenFeature::SDK::Provider::ErrorCode::GENERAL,
-              message: message(status, "the data source has been permanently shut down")
+              message: Impl.data_source_status_message(status, "the data source has been permanently shut down")
             )
           end
-        end
-
-        #
-        # @param status [LaunchDarkly::Interfaces::DataSource::Status]
-        # @param fallback [String]
-        #
-        # @return [String]
-        #
-        private def message(status, fallback)
-          error = status.last_error
-          return fallback if error.nil?
-
-          "#{fallback}: #{error.kind} #{error.status_code} #{error.message}".strip
         end
       end
 
@@ -74,7 +76,11 @@ module LaunchDarkly
           case status.state
           when ::LaunchDarkly::Interfaces::DataSource::Status::VALID,
             ::LaunchDarkly::Interfaces::DataSource::Status::OFF
-            @outcome.push(status.state)
+            begin
+              @outcome.push(status.state)
+            rescue ClosedQueueError
+              # The provider was shut down, so the outcome is no longer awaited.
+            end
           end
         end
       end

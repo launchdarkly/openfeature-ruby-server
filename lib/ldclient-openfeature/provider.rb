@@ -35,6 +35,9 @@ module LaunchDarkly
       #
       WAIT_INDEFINITELY = Float::INFINITY
 
+      INITIALIZED_CHECK_INTERVAL_SECONDS = 1
+      private_constant :INITIALIZED_CHECK_INTERVAL_SECONDS
+
       #
       # @param sdk_key [String]
       # @param config [LaunchDarkly::Config]
@@ -51,6 +54,8 @@ module LaunchDarkly
         @status_lock = Mutex.new
         @status_event = nil
         @initialization_complete = false
+        @initialization_wait = nil
+        @shut_down = false
         @logger = config.logger
         @context_converter = Impl::EvaluationContextConverter.new(config.logger)
         @details_converter = Impl::ResolutionDetailsConverter.new
@@ -78,9 +83,11 @@ module LaunchDarkly
       def init(_evaluation_context = nil)
         wait_for_data_source_outcome if @wait_indefinitely
 
-        initialized = @client.initialized?
-
+        initialized = nil
         @status_lock.synchronize do
+          # Read under the lock, so a status change processed after this read is emitted rather than overwritten.
+          initialized = @client.initialized?
+
           # The OpenFeature SDK emits its own event for the outcome of initialization, so the status is recorded
           # here without emitting an event.
           @status_event = if initialized
@@ -93,8 +100,11 @@ module LaunchDarkly
 
         return if initialized
 
-        state = @client.data_source_status_provider.status.state
-        raise "the LaunchDarkly client was unable to initialize; the data source state is #{state}"
+        status = @client.data_source_status_provider.status
+        raise Impl.data_source_status_message(
+          status,
+          "the LaunchDarkly client was unable to initialize; the data source state is #{status.state}"
+        )
       end
 
       #
@@ -108,6 +118,8 @@ module LaunchDarkly
       # @param details [Hash]
       #
       # @return [void]
+      #
+      # @api private
       #
       def emit_status_event(event, **details)
         @status_lock.synchronize do
@@ -124,9 +136,16 @@ module LaunchDarkly
       # Called by the OpenFeature SDK when this provider is replaced or the SDK is shut down. The LaunchDarkly client
       # cannot be restarted, so a new provider instance is required afterward.
       #
+      # An indefinite wait in {#init} is released, and {#init} then raises.
+      #
       # @return [void]
       #
       def shutdown
+        @status_lock.synchronize do
+          @shut_down = true
+          @initialization_wait&.close
+        end
+
         @client.data_source_status_provider.remove_listener(@status_listener)
         @client.flag_tracker.remove_listener(@flag_change_listener)
         @client.close
@@ -230,22 +249,33 @@ module LaunchDarkly
       end
 
       #
-      # Block until the data source reports an outcome for the client's first connection attempt.
+      # Block until the client is initialized, the data source reports an outcome for the client's first connection
+      # attempt, or the provider is shut down.
       #
       # @return [void]
       #
       private def wait_for_data_source_outcome
         outcome = Queue.new
+        @status_lock.synchronize do
+          outcome.close if @shut_down
+          @initialization_wait = outcome
+        end
+
         listener = Impl::DataSourceOutcomeListener.new(outcome)
         status_provider = @client.data_source_status_provider
-        status_provider.add_listener(listener)
 
         begin
-          return if @client.initialized?
+          status_provider.add_listener(listener)
 
           # An outcome reached before the listener was added is not reported to it.
           listener.update(status_provider.status)
-          outcome.pop
+
+          # Some data sources initialize the client without reporting VALID, so initialization is also checked
+          # periodically.
+          until @client.initialized?
+            break unless outcome.pop(timeout: INITIALIZED_CHECK_INTERVAL_SECONDS).nil?
+            raise "the provider was shut down before the LaunchDarkly client initialized" if outcome.closed?
+          end
         ensure
           status_provider.remove_listener(listener)
         end
