@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.0](https://github.com/launchdarkly/openfeature-ruby-server/compare/0.4.0...0.5.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* Support waiting indefinitely for initialization ([#36](https://github.com/launchdarkly/openfeature-ruby-server/issues/36))
+
+### Features
+
+* Support waiting indefinitely for initialization ([#36](https://github.com/launchdarkly/openfeature-ruby-server/issues/36)) ([51fa9a9](https://github.com/launchdarkly/openfeature-ruby-server/commit/51fa9a997a5971e49256693e7d093d964eb23ddd))
+
+
+### Bug Fixes
+
+* Convert OpenFeature context values to LaunchDarkly values ([#47](https://github.com/launchdarkly/openfeature-ruby-server/issues/47)) ([1f5f8e8](https://github.com/launchdarkly/openfeature-ruby-server/commit/1f5f8e802853e138f97516e95691969cec4d4e5a))
+* Log invalid context kinds at error level ([#49](https://github.com/launchdarkly/openfeature-ruby-server/issues/49)) ([9564ecf](https://github.com/launchdarkly/openfeature-ruby-server/commit/9564ecfb5306bea2b2f625954436b8f6d9f8cdd7))
+* Normalize nested multi-context attribute keys ([#46](https://github.com/launchdarkly/openfeature-ruby-server/issues/46)) ([2e97390](https://github.com/launchdarkly/openfeature-ruby-server/commit/2e9739021339011979eba963b0264fe108b27611))
+* Reject mixed-type private attribute lists ([#48](https://github.com/launchdarkly/openfeature-ruby-server/issues/48)) ([9337e38](https://github.com/launchdarkly/openfeature-ruby-server/commit/9337e3834e9a101f1057f8da22c2fa91aca68200))
+
 ## [0.4.0](https://github.com/launchdarkly/openfeature-ruby-server/compare/0.3.1...0.4.0) (2026-11-17)
 
 
