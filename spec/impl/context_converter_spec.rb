@@ -85,6 +85,7 @@ RSpec.describe LaunchDarkly::OpenFeature::Impl::EvaluationContextConverter do
       expect(ld_context.valid?).to be(true)
       expect(ld_context.key).to eq("org-key")
       expect(ld_context.kind).to eq("user")
+      expect(log_output.string).to include("ERROR", "'kind' was set to a non-string value; defaulting to user")
     end
   end
 
@@ -111,6 +112,57 @@ RSpec.describe LaunchDarkly::OpenFeature::Impl::EvaluationContextConverter do
       expect(ld_context[:anonymous]).to be(true)
       expect(ld_context[:name]).to be_nil
       expect(ld_context.private_attributes).to eq([])
+    end
+  end
+
+  describe "attribute value conversion" do
+    it "converts instants to UTC without mutating frozen input values" do
+      time = Time.new(2026, 11, 16, 9, 30, 0, "+02:00").freeze
+      date_time = DateTime.new(2026, 11, 16, 9, 30, 0, "+02:00").freeze
+      values = { "time" => time, "date_time" => date_time, "date" => Date.new(2026, 11, 16) }.freeze
+      context = OpenFeature::SDK::EvaluationContext.new(key: "user-key", values: values)
+
+      ld_context = context_converter.to_ld_context(context)
+
+      expect(ld_context[:values]).to eq({
+        "time" => "2026-11-16T07:30:00Z",
+        "date_time" => "2026-11-16T07:30:00Z",
+        "date" => "2026-11-16T00:00:00Z",
+      })
+      expect(time.utc_offset).to eq(7200)
+      expect(values["time"]).to equal(time)
+    end
+
+    it "recursively converts list and structure values and replaces unsupported values with null" do
+      values = [nil, true, false, 42, 1.5, "text", { "nested" => [Time.utc(2026, 11, 16), Object.new] }].freeze
+      context = OpenFeature::SDK::EvaluationContext.new(key: "user-key", values: values, unsupported: Object.new)
+
+      ld_context = context_converter.to_ld_context(context)
+
+      expect(ld_context[:values]).to eq([nil, true, false, 42, 1.5, "text", { "nested" => ["2026-11-16T00:00:00Z", nil] }])
+      expect(ld_context[:unsupported]).to be_nil
+      expect(log_output.string).to include("ERROR", "cannot be converted; using null")
+      expect(values.last["nested"].first).to be_a(Time)
+    end
+
+    it "preserves fractional seconds in instants used for targeting" do
+      time = Time.utc(2026, 11, 16, 0, 0, Rational(3, 2))
+      context = OpenFeature::SDK::EvaluationContext.new(key: "user-key", time: time, date_time: time.to_datetime)
+
+      ld_context = context_converter.to_ld_context(context)
+
+      expect(ld_context[:time]).to eq("2026-11-16T00:00:01.500000000Z")
+      expect(ld_context[:date_time]).to eq("2026-11-16T00:00:01.500000000Z")
+    end
+
+    it "converts custom attribute values inside multi-contexts" do
+      context = OpenFeature::SDK::EvaluationContext.new(
+        kind: "multi", user: { key: "user-key", signed_up: Time.utc(2026, 11, 16) }, org: { key: "org-key" }
+      )
+
+      ld_context = context_converter.to_ld_context(context)
+
+      expect(ld_context.individual_context("user")[:signed_up]).to eq("2026-11-16T00:00:00Z")
     end
   end
 
@@ -141,9 +193,80 @@ RSpec.describe LaunchDarkly::OpenFeature::Impl::EvaluationContextConverter do
 
       expect(log_output.string).to include("'privateAttributes' must be an array of only string values")
     end
+
+    it "rejects the entire private attribute list when any entry is not a string" do
+      context = OpenFeature::SDK::EvaluationContext.new(key: "user-key", privateAttributes: ["email", true])
+
+      ld_context = context_converter.to_ld_context(context)
+
+      expect(ld_context.valid?).to be(true)
+      expect(ld_context.private_attributes).to be_empty
+      expect(log_output.string).to include("ERROR", "'privateAttributes' must be an array of only string values")
+    end
   end
 
   describe "multi kind context" do
+    [true, false].each do |string_keys|
+      ["user", "multi", 42].each do |nested_kind|
+        it "ignores nested kind #{nested_kind.inspect} in #{string_keys ? 'string' : 'symbol'}-keyed attributes" do
+          attributes = { key: "org-key", kind: nested_kind, tier: "premium" }
+          attributes = attributes.transform_keys(&:to_s) if string_keys
+          context = OpenFeature::SDK::EvaluationContext.new(kind: "multi", org: attributes, user: { key: "user-key" })
+
+          ld_context = context_converter.to_ld_context(context)
+
+          expect(ld_context.valid?).to be(true)
+          expect(ld_context.multi_kind?).to be(true)
+          expect(ld_context.individual_context_count).to eq(2)
+
+          { "org" => "org-key", "user" => "user-key" }.each do |kind, key|
+            individual_context = ld_context.individual_context(kind)
+            expect(individual_context).not_to be_nil
+            expect(individual_context.kind).to eq(kind)
+            expect(individual_context.key).to eq(key)
+            expect(individual_context.get_custom_attribute_names).not_to include(:kind, "kind")
+          end
+
+          expect(ld_context.individual_context("org")[:tier]).to eq("premium")
+        end
+      end
+    end
+
+    [true, false].each do |string_keys|
+      it "converts #{string_keys ? 'string' : 'symbol'}-keyed attributes without mutating them" do
+        attributes = {
+          key: "fallback",
+          targeting_key: "user-key",
+          name: 30,
+          anonymous: "invalid",
+          privateAttributes: ["email"],
+          email: "sandy@example.com",
+        }
+        attributes = attributes.transform_keys(&:to_s) if string_keys
+        attributes.freeze
+        context = OpenFeature::SDK::EvaluationContext.new(kind: "multi", user: attributes, org: { key: "org-key" })
+
+        ld_context = context_converter.to_ld_context(context).individual_context("user")
+
+        expect(ld_context.key).to eq("user-key")
+        expect(ld_context[:name]).to be_nil
+        expect(ld_context[:anonymous]).to be(false)
+        expect(ld_context[:email]).to eq("sandy@example.com")
+        expect(ld_context.private_attributes).to eq([LaunchDarkly::Reference.create("email")])
+        expect(ld_context[:targeting_key]).to be_nil
+        expect(log_output.string).to include("both a 'key' and 'targeting_key'")
+      end
+    end
+
+    it "preserves an invalid nested targeting key as an invalid context rather than dropping its kind" do
+      context = OpenFeature::SDK::EvaluationContext.new(kind: "multi", user: { targeting_key: 42 }, org: { key: "org-key" })
+
+      ld_context = context_converter.to_ld_context(context)
+
+      expect(ld_context.valid?).to be(false)
+      expect(log_output.string).to include("must contain either a 'targeting_key' or a 'key'")
+    end
+
     it "can create multi kind context" do
       attributes = {
         kind: "multi",

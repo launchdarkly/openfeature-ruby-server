@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: 'github-actions'
+    directories:
+      - '/'
+      - '/.github/actions/*'
+    schedule:
+      interval: 'monthly'
+    cooldown:
+      default-days: 7
+      exclude:
+        - 'launchdarkly/*'
+    groups:
+      # One PR per action across all directories, so a pin bump lands everywhere at once.
+      github-actions:
+        patterns:
+          - '*'
+        group-by: dependency-name
