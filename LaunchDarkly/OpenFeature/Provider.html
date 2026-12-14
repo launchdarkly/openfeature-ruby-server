@@ -108,6 +108,31 @@
 </div>
 
 
+  
+    <h2>
+      Constant Summary
+      <small><a href="#" class="constants_summary_toggle">collapse</a></small>
+    </h2>
+
+    <dl class="constants">
+      
+        <dt id="WAIT_INDEFINITELY-constant" class="">WAIT_INDEFINITELY =
+          <div class="docstring">
+  <div class="discussion">
+    <p>A wait time which asks the provider to wait for the LaunchDarkly client to initialize without a deadline.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+
+</div>
+        </dt>
+        <dd><pre class="code"><span class='const'>Float</span><span class='op'>::</span><span class='const'>INFINITY</span></pre></dd>
+      
+    </dl>
+  
+
 
 
 
@@ -465,6 +490,10 @@
         <em class="default">(defaults to: <tt>5</tt>)</em>
       
       
+        &mdash;
+        <div class='inline'><p>the number of seconds to wait for the client to become ready, or
+<span class='object_link'><a href="#WAIT_INDEFINITELY-constant" title="LaunchDarkly::OpenFeature::Provider::WAIT_INDEFINITELY (constant)">WAIT_INDEFINITELY</a></span> to wait for it without a deadline</p></div>
+      
     </li>
   
 </ul>
@@ -476,33 +505,57 @@
       <pre class="lines">
 
 
-38
-39
-40
-41
-42
-43
-44
-45
-46
 47
 48
-49</pre>
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 38</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 47</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'>Config</span><span class='period'>.</span><span class='id identifier rubyid_default'>default</span><span class='comma'>,</span> <span class='id identifier rubyid_wait_for_seconds'>wait_for_seconds</span> <span class='op'>=</span> <span class='int'>5</span><span class='rparen'>)</span>
-  <span class='ivar'>@client</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'>LDClient</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='period'>.</span><span class='id identifier rubyid_with_wrapper_information'>with_wrapper_information</span><span class='lparen'>(</span><span class='const'>WRAPPER_NAME</span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="../OpenFeature.html#VERSION-constant" title="LaunchDarkly::OpenFeature::VERSION (constant)">VERSION</a></span></span><span class='rparen'>)</span><span class='comma'>,</span> <span class='id identifier rubyid_wait_for_seconds'>wait_for_seconds</span><span class='rparen'>)</span>
+  <span class='ivar'>@wait_indefinitely</span> <span class='op'>=</span> <span class='id identifier rubyid_wait_for_seconds'>wait_for_seconds</span> <span class='op'>==</span> <span class='const'><span class='object_link'><a href="#WAIT_INDEFINITELY-constant" title="LaunchDarkly::OpenFeature::Provider::WAIT_INDEFINITELY (constant)">WAIT_INDEFINITELY</a></span></span>
 
+  <span class='comment'># The LaunchDarkly client has no indefinite wait time, so init waits instead of the constructor.
+</span>  <span class='id identifier rubyid_client_wait_for_seconds'>client_wait_for_seconds</span> <span class='op'>=</span> <span class='ivar'>@wait_indefinitely</span> <span class='op'>?</span> <span class='int'>0</span> <span class='op'>:</span> <span class='id identifier rubyid_wait_for_seconds'>wait_for_seconds</span>
+  <span class='ivar'>@client</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'>LDClient</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='period'>.</span><span class='id identifier rubyid_with_wrapper_information'>with_wrapper_information</span><span class='lparen'>(</span><span class='const'>WRAPPER_NAME</span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="../OpenFeature.html#VERSION-constant" title="LaunchDarkly::OpenFeature::VERSION (constant)">VERSION</a></span></span><span class='rparen'>)</span><span class='comma'>,</span> <span class='id identifier rubyid_client_wait_for_seconds'>client_wait_for_seconds</span><span class='rparen'>)</span>
+
+  <span class='ivar'>@status_lock</span> <span class='op'>=</span> <span class='const'>Mutex</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
+  <span class='ivar'>@status_event</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='ivar'>@initialization_complete</span> <span class='op'>=</span> <span class='kw'>false</span>
+  <span class='ivar'>@initialization_wait</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='ivar'>@shut_down</span> <span class='op'>=</span> <span class='kw'>false</span>
   <span class='ivar'>@logger</span> <span class='op'>=</span> <span class='id identifier rubyid_config'>config</span><span class='period'>.</span><span class='id identifier rubyid_logger'>logger</span>
   <span class='ivar'>@context_converter</span> <span class='op'>=</span> <span class='const'>Impl</span><span class='op'>::</span><span class='const'>EvaluationContextConverter</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_config'>config</span><span class='period'>.</span><span class='id identifier rubyid_logger'>logger</span><span class='rparen'>)</span>
   <span class='ivar'>@details_converter</span> <span class='op'>=</span> <span class='const'>Impl</span><span class='op'>::</span><span class='const'>ResolutionDetailsConverter</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
 
   <span class='ivar'>@metadata</span> <span class='op'>=</span> <span class='op'>::</span><span class='const'>OpenFeature</span><span class='op'>::</span><span class='const'>SDK</span><span class='op'>::</span><span class='const'>Provider</span><span class='op'>::</span><span class='const'>ProviderMetadata</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='label'>name:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>launchdarkly-openfeature-server</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span>
 
-  <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_data_source_status_provider'>data_source_status_provider</span><span class='period'>.</span><span class='id identifier rubyid_add_listener'>add_listener</span><span class='lparen'>(</span><span class='const'>Impl</span><span class='op'>::</span><span class='const'>DataSourceStatusListener</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>self</span><span class='rparen'>)</span><span class='rparen'>)</span>
-  <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_flag_tracker'>flag_tracker</span><span class='period'>.</span><span class='id identifier rubyid_add_listener'>add_listener</span><span class='lparen'>(</span><span class='const'>Impl</span><span class='op'>::</span><span class='const'>FlagChangeListener</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>self</span><span class='rparen'>)</span><span class='rparen'>)</span>
+  <span class='ivar'>@status_listener</span> <span class='op'>=</span> <span class='const'>Impl</span><span class='op'>::</span><span class='const'>DataSourceStatusListener</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>self</span><span class='rparen'>)</span>
+  <span class='ivar'>@flag_change_listener</span> <span class='op'>=</span> <span class='const'>Impl</span><span class='op'>::</span><span class='const'>FlagChangeListener</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>self</span><span class='rparen'>)</span>
+
+  <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_data_source_status_provider'>data_source_status_provider</span><span class='period'>.</span><span class='id identifier rubyid_add_listener'>add_listener</span><span class='lparen'>(</span><span class='ivar'>@status_listener</span><span class='rparen'>)</span>
+  <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_flag_tracker'>flag_tracker</span><span class='period'>.</span><span class='id identifier rubyid_add_listener'>add_listener</span><span class='lparen'>(</span><span class='ivar'>@flag_change_listener</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -645,12 +698,12 @@
       <pre class="lines">
 
 
-76
-77
-78</pre>
+171
+172
+173</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 76</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 171</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch_boolean_value'>fetch_boolean_value</span><span class='lparen'>(</span><span class='label'>flag_key:</span><span class='comma'>,</span> <span class='label'>default_value:</span><span class='comma'>,</span> <span class='label'>evaluation_context:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_resolve_value'>resolve_value</span><span class='lparen'>(</span><span class='symbol'>:boolean</span><span class='comma'>,</span> <span class='id identifier rubyid_flag_key'>flag_key</span><span class='comma'>,</span> <span class='id identifier rubyid_default_value'>default_value</span><span class='comma'>,</span> <span class='id identifier rubyid_evaluation_context'>evaluation_context</span><span class='rparen'>)</span>
@@ -675,12 +728,12 @@
       <pre class="lines">
 
 
-92
-93
-94</pre>
+187
+188
+189</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 92</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 187</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch_float_value'>fetch_float_value</span><span class='lparen'>(</span><span class='label'>flag_key:</span><span class='comma'>,</span> <span class='label'>default_value:</span><span class='comma'>,</span> <span class='label'>evaluation_context:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_resolve_value'>resolve_value</span><span class='lparen'>(</span><span class='symbol'>:float</span><span class='comma'>,</span> <span class='id identifier rubyid_flag_key'>flag_key</span><span class='comma'>,</span> <span class='id identifier rubyid_default_value'>default_value</span><span class='comma'>,</span> <span class='id identifier rubyid_evaluation_context'>evaluation_context</span><span class='rparen'>)</span>
@@ -705,12 +758,12 @@
       <pre class="lines">
 
 
-88
-89
-90</pre>
+183
+184
+185</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 88</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 183</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch_integer_value'>fetch_integer_value</span><span class='lparen'>(</span><span class='label'>flag_key:</span><span class='comma'>,</span> <span class='label'>default_value:</span><span class='comma'>,</span> <span class='label'>evaluation_context:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_resolve_value'>resolve_value</span><span class='lparen'>(</span><span class='symbol'>:integer</span><span class='comma'>,</span> <span class='id identifier rubyid_flag_key'>flag_key</span><span class='comma'>,</span> <span class='id identifier rubyid_default_value'>default_value</span><span class='comma'>,</span> <span class='id identifier rubyid_evaluation_context'>evaluation_context</span><span class='rparen'>)</span>
@@ -735,12 +788,12 @@
       <pre class="lines">
 
 
-84
-85
-86</pre>
+179
+180
+181</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 84</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 179</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch_number_value'>fetch_number_value</span><span class='lparen'>(</span><span class='label'>flag_key:</span><span class='comma'>,</span> <span class='label'>default_value:</span><span class='comma'>,</span> <span class='label'>evaluation_context:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_resolve_value'>resolve_value</span><span class='lparen'>(</span><span class='symbol'>:number</span><span class='comma'>,</span> <span class='id identifier rubyid_flag_key'>flag_key</span><span class='comma'>,</span> <span class='id identifier rubyid_default_value'>default_value</span><span class='comma'>,</span> <span class='id identifier rubyid_evaluation_context'>evaluation_context</span><span class='rparen'>)</span>
@@ -765,12 +818,12 @@
       <pre class="lines">
 
 
-96
-97
-98</pre>
+191
+192
+193</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 96</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 191</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch_object_value'>fetch_object_value</span><span class='lparen'>(</span><span class='label'>flag_key:</span><span class='comma'>,</span> <span class='label'>default_value:</span><span class='comma'>,</span> <span class='label'>evaluation_context:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_resolve_value'>resolve_value</span><span class='lparen'>(</span><span class='symbol'>:object</span><span class='comma'>,</span> <span class='id identifier rubyid_flag_key'>flag_key</span><span class='comma'>,</span> <span class='id identifier rubyid_default_value'>default_value</span><span class='comma'>,</span> <span class='id identifier rubyid_evaluation_context'>evaluation_context</span><span class='rparen'>)</span>
@@ -795,12 +848,12 @@
       <pre class="lines">
 
 
-80
-81
-82</pre>
+175
+176
+177</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 80</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 175</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch_string_value'>fetch_string_value</span><span class='lparen'>(</span><span class='label'>flag_key:</span><span class='comma'>,</span> <span class='label'>default_value:</span><span class='comma'>,</span> <span class='label'>evaluation_context:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_resolve_value'>resolve_value</span><span class='lparen'>(</span><span class='symbol'>:string</span><span class='comma'>,</span> <span class='id identifier rubyid_flag_key'>flag_key</span><span class='comma'>,</span> <span class='id identifier rubyid_default_value'>default_value</span><span class='comma'>,</span> <span class='id identifier rubyid_evaluation_context'>evaluation_context</span><span class='rparen'>)</span>
@@ -821,8 +874,10 @@
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p class="note returns_void">This method returns an undefined value.</p><p>Called by the OpenFeature SDK when this provider is set. The LaunchDarkly client has already been given the
-opportunity to initialize, so this only reports whether that succeeded.</p>
+    <p class="note returns_void">This method returns an undefined value.</p><p>Called by the OpenFeature SDK when this provider is set.</p>
+<p>A wait time has already been applied by the LaunchDarkly client constructor, so this reports whether that
+succeeded. <span class='object_link'><a href="#WAIT_INDEFINITELY-constant" title="LaunchDarkly::OpenFeature::Provider::WAIT_INDEFINITELY (constant)">WAIT_INDEFINITELY</a></span> asks for no deadline, so this waits for the data source to become valid or to fail
+permanently.</p>
 
   </div>
 </div>
@@ -852,21 +907,51 @@ opportunity to initialize, so this only reports whether that succeeded.</p>
       <pre class="lines">
 
 
-59
-60
-61
-62
-63
-64</pre>
+83
+84
+85
+86
+87
+88
+89
+90
+91
+92
+93
+94
+95
+96
+97
+98
+99
+100
+101
+102
+103</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 59</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 83</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_init'>init</span><span class='lparen'>(</span><span class='id identifier rubyid__evaluation_context'>_evaluation_context</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
-  <span class='kw'>return</span> <span class='kw'>if</span> <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_initialized?'>initialized?</span>
+  <span class='id identifier rubyid_waited'>waited</span> <span class='op'>=</span> <span class='kw'>false</span>
+  <span class='kw'>begin</span>
+    <span class='id identifier rubyid_wait_for_data_source_outcome'>wait_for_data_source_outcome</span> <span class='kw'>if</span> <span class='ivar'>@wait_indefinitely</span>
+    <span class='id identifier rubyid_waited'>waited</span> <span class='op'>=</span> <span class='kw'>true</span>
+  <span class='kw'>ensure</span>
+    <span class='comment'># An interrupted wait raises, which the OpenFeature SDK reports as an error, so later status changes are still
+</span>    <span class='comment'># emitted.
+</span>    <span class='id identifier rubyid_record_initialization_outcome'>record_initialization_outcome</span><span class='lparen'>(</span><span class='label'>interrupted:</span> <span class='kw'>true</span><span class='rparen'>)</span> <span class='kw'>unless</span> <span class='id identifier rubyid_waited'>waited</span>
+  <span class='kw'>end</span>
 
-  <span class='id identifier rubyid_state'>state</span> <span class='op'>=</span> <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_data_source_status_provider'>data_source_status_provider</span><span class='period'>.</span><span class='id identifier rubyid_status'>status</span><span class='period'>.</span><span class='id identifier rubyid_state'>state</span>
-  <span class='id identifier rubyid_raise'>raise</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>the LaunchDarkly client was unable to initialize; the data source state is </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_state'>state</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+  <span class='id identifier rubyid_initialized'>initialized</span> <span class='op'>=</span> <span class='id identifier rubyid_record_initialization_outcome'>record_initialization_outcome</span><span class='lparen'>(</span><span class='label'>interrupted:</span> <span class='kw'>false</span><span class='rparen'>)</span>
+
+  <span class='kw'>return</span> <span class='kw'>if</span> <span class='id identifier rubyid_initialized'>initialized</span>
+
+  <span class='id identifier rubyid_status'>status</span> <span class='op'>=</span> <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_data_source_status_provider'>data_source_status_provider</span><span class='period'>.</span><span class='id identifier rubyid_status'>status</span>
+  <span class='id identifier rubyid_raise'>raise</span> <span class='const'>Impl</span><span class='period'>.</span><span class='id identifier rubyid_data_source_status_message'>data_source_status_message</span><span class='lparen'>(</span>
+    <span class='id identifier rubyid_status'>status</span><span class='comma'>,</span>
+    <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>the LaunchDarkly client was unable to initialize; the data source state is </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_status'>status</span><span class='period'>.</span><span class='id identifier rubyid_state'>state</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span>
+  <span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -886,6 +971,7 @@ opportunity to initialize, so this only reports whether that succeeded.</p>
   <div class="discussion">
     <p class="note returns_void">This method returns an undefined value.</p><p>Called by the OpenFeature SDK when this provider is replaced or the SDK is shut down. The LaunchDarkly client
 cannot be restarted, so a new provider instance is required afterward.</p>
+<p>An indefinite wait in <span class='object_link'><a href="#init-instance_method" title="LaunchDarkly::OpenFeature::Provider#init (method)">#init</a></span> is released, and <span class='object_link'><a href="#init-instance_method" title="LaunchDarkly::OpenFeature::Provider#init (method)">#init</a></span> then raises.</p>
 
   </div>
 </div>
@@ -898,14 +984,28 @@ cannot be restarted, so a new provider instance is required afterward.</p>
       <pre class="lines">
 
 
-72
-73
-74</pre>
+160
+161
+162
+163
+164
+165
+166
+167
+168
+169</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 72</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 160</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_shutdown'>shutdown</span>
+  <span class='ivar'>@status_lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+    <span class='ivar'>@shut_down</span> <span class='op'>=</span> <span class='kw'>true</span>
+    <span class='ivar'>@initialization_wait</span><span class='op'>&amp;.</span><span class='id identifier rubyid_close'>close</span>
+  <span class='kw'>end</span>
+
+  <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_data_source_status_provider'>data_source_status_provider</span><span class='period'>.</span><span class='id identifier rubyid_remove_listener'>remove_listener</span><span class='lparen'>(</span><span class='ivar'>@status_listener</span><span class='rparen'>)</span>
+  <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_flag_tracker'>flag_tracker</span><span class='period'>.</span><span class='id identifier rubyid_remove_listener'>remove_listener</span><span class='lparen'>(</span><span class='ivar'>@flag_change_listener</span><span class='rparen'>)</span>
   <span class='ivar'>@client</span><span class='period'>.</span><span class='id identifier rubyid_close'>close</span>
 <span class='kw'>end</span></pre>
     </td>
@@ -978,25 +1078,25 @@ cannot be restarted, so a new provider instance is required afterward.</p>
       <pre class="lines">
 
 
-109
-110
-111
-112
-113
-114
-115
-116
-117
-118
-119
-120
-121
-122
-123
-124</pre>
+204
+205
+206
+207
+208
+209
+210
+211
+212
+213
+214
+215
+216
+217
+218
+219</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 109</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-openfeature/provider.rb', line 204</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_track'>track</span><span class='lparen'>(</span><span class='id identifier rubyid_tracking_event_name'>tracking_event_name</span><span class='comma'>,</span> <span class='label'>evaluation_context:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>tracking_event_details:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='id identifier rubyid_evaluation_context'>evaluation_context</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
@@ -1024,9 +1124,9 @@ cannot be restarted, so a new provider instance is required afterward.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Nov 18 21:20:22 2026 by
+  Generated on Mon Dec 14 22:45:50 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.4.12).
+  0.9.47 (ruby-3.4.13).
 </div>
 
     </div>
