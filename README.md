@@ -66,11 +66,12 @@ require 'ldclient-openfeature'
 
 provider = LaunchDarkly::OpenFeature::Provider.new(
   'sdk-key',
-  LaunchDarkly::Config.new
+  LaunchDarkly::Config.new,
+  5
 )
 
 OpenFeature::SDK.configure do |config|
-  config.set_provider(provider)
+  config.set_provider_and_wait(provider)
 end
 
 # Refer to OpenFeature documentation for getting a client and performing evaluations.
@@ -79,6 +80,49 @@ end
 Refer to the [SDK reference guide](https://docs.launchdarkly.com/sdk/server-side/ruby) for instructions on getting started with using the SDK.
 
 For information on using the OpenFeature client please refer to the [OpenFeature Documentation](https://docs.openfeature.dev/docs/reference/concepts/evaluation-api/).
+
+### Initialization
+
+#### Wait with a timeout (recommended)
+
+The usage example above gives the LaunchDarkly client up to five seconds to become ready. The third argument to `Provider.new` is the wait time in seconds and defaults to `5`. The wait happens in the constructor, not in `set_provider_and_wait`: registration checks whether the client is ready and raises `OpenFeature::SDK::ProviderInitializationError` if it isn't.
+
+Handle that error according to your application's startup needs. If you continue, the client can keep trying to connect in the background. In the meantime, evaluations can use cached flag data when available and otherwise return the fallback values you supply.
+
+#### Wait without a timeout (not recommended)
+
+Pass `WAIT_INDEFINITELY` to defer the wait to `set_provider_and_wait` and remove the startup deadline for the LaunchDarkly client.
+
+> [!WARNING]
+> We do not recommend waiting indefinitely. The SDK retries connection failures, including a rejected SDK key, so a network outage or configuration error can prevent your application from starting. See LaunchDarkly's [guidance on indefinite initialization waits](https://launchdarkly.com/docs/sdk/server-side/node-js#promises-and-async).
+
+```ruby
+provider = LaunchDarkly::OpenFeature::Provider.new(
+  'sdk-key',
+  LaunchDarkly::Config.new,
+  LaunchDarkly::OpenFeature::Provider::WAIT_INDEFINITELY
+)
+
+OpenFeature::SDK.configure do |config|
+  config.set_provider_and_wait(provider)
+end
+```
+
+#### Do not wait
+
+Pass `0` to skip the wait in the constructor and use `set_provider` to register without waiting for OpenFeature initialization. Early evaluations may return the supplied fallback values before initialization completes.
+
+```ruby
+provider = LaunchDarkly::OpenFeature::Provider.new(
+  'sdk-key',
+  LaunchDarkly::Config.new,
+  0
+)
+
+OpenFeature::SDK.configure do |config|
+  config.set_provider(provider)
+end
+```
 
 ## OpenFeature Specific Considerations
 
