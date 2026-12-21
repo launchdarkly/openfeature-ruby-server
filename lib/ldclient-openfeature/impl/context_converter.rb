@@ -51,9 +51,10 @@ module LaunchDarkly
         # @return [String]
         #
         private def get_targeting_key(targeting_key, key)
-          # The targeting key may be set but empty. So we want to treat an empty string as a not defined one. Later it
-          # could become null, so we will need to check that.
-          if !targeting_key.nil? && targeting_key != "" && key.is_a?(String)
+          # An empty targeting key is absent, so the key attribute can be used instead (OFP 2.3.2).
+          targeting_key = nil if targeting_key == ""
+
+          if !targeting_key.nil? && key.is_a?(String)
             # There is both a targeting key and a key. It will work, but probably is not intentional.
             @logger.warn("EvaluationContext contained both a 'key' and 'targeting_key'.")
           end
