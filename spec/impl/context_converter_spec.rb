@@ -37,6 +37,25 @@ RSpec.describe LaunchDarkly::OpenFeature::Impl::EvaluationContextConverter do
       expect(ld_context.kind).to eq("org")
     end
 
+    it "uses the key attribute when the targeting key is empty" do
+      context = OpenFeature::SDK::EvaluationContext.new(targeting_key: "", key: "user-key")
+
+      ld_context = context_converter.to_ld_context(context)
+
+      expect(ld_context.valid?).to be(true)
+      expect(ld_context.key).to eq("user-key")
+      expect(log_output.string).to be_empty
+    end
+
+    it "keeps a context invalid when the targeting key is empty and no key attribute is provided" do
+      context = OpenFeature::SDK::EvaluationContext.new(targeting_key: "")
+
+      ld_context = context_converter.to_ld_context(context)
+
+      expect(ld_context.valid?).to be(false)
+      expect(log_output.string).to include("The EvaluationContext must contain either a 'targeting_key' or a 'key'")
+    end
+
     it "key replaces invalid targeting key" do
       context = OpenFeature::SDK::EvaluationContext.new(targeting_key: false, kind: "org", key: "fallback")
       ld_context = context_converter.to_ld_context(context)
@@ -265,6 +284,21 @@ RSpec.describe LaunchDarkly::OpenFeature::Impl::EvaluationContextConverter do
 
       expect(ld_context.valid?).to be(false)
       expect(log_output.string).to include("must contain either a 'targeting_key' or a 'key'")
+    end
+
+    [true, false].each do |string_keys|
+      it "uses the key attribute when a nested targeting key is empty in #{string_keys ? 'string' : 'symbol'}-keyed attributes" do
+        attributes = { targeting_key: "", key: "user-key" }
+        attributes = attributes.transform_keys(&:to_s) if string_keys
+        context = OpenFeature::SDK::EvaluationContext.new(kind: "multi", user: attributes, org: { key: "org-key" })
+
+        ld_context = context_converter.to_ld_context(context)
+
+        expect(ld_context.valid?).to be(true)
+        expect(ld_context.multi_kind?).to be(true)
+        expect(ld_context.individual_context("user").key).to eq("user-key")
+        expect(log_output.string).to be_empty
+      end
     end
 
     it "can create multi kind context" do
